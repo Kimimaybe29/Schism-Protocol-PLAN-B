@@ -39,3 +39,19 @@ Windows 实测：120.188 秒，12 次切换。A、B 都在行走；B 的跳跃�
 `Realm` 为每位玩家创建独立的 Fabric/Knot 和 Mixin；`Pair` 只把初等数据过桥；`Worker`、`LocalLink`、`Terrain` 分别持有各自 User、ClientInput、Connection、世界区块和运动／挖掘状态。宿主不会把其自己的 Minecraft 单例当作两名不同玩家，也不会由服务端直接移动工作玩家来表现正常输入。测试代码只设置初始位置、生命及工具，验证位置和事件。
 
 宿主通过同一个已渲染的 ClientLevel 观察真实工作玩家实体，并从该工作玩家私有连接投影生命、饱食度、普通物品及数量。**没有两个完整渲染客户端**；背包只读，不镜像物品的数据组件，未实现菜单点击、战斗和完整原版物理（比如游泳、载具、所有交互）。网络和物理仍在同一个 JVM，与宿主共享系统属性、原生库、安全及崩溃边界。没有测试 Baritone、Xaero、XPlus 或正式账号。
+
+## 实机日志摘录（2026-12-14）
+
+Minecraft 26.3 / Fabric，Windows，默认 Overworld，种子 `20261214`。摘自 `build/gametest/logs/latest.log` 和 Gradle 输出；测试玩家 UUID 已替换为角色名。完整验收条件见 [VALIDATION.md](VALIDATION.md)。
+
+```text
+04:34:03 PLAN_B_GUI selectors F6 and Ctrl+F6; B inventory shown
+04:34:04 PLAN_B_JUMP B natural world, routed movement + jump verified on server
+04:34:13 PLAN_B_GUI F3+F6 released to A; A inventory shown
+04:34:14 PLAN_B_BREAK pos=(-9,64,32) actor=A normal PlayerAction, fabric after-break event
+04:36:03 PLAN_B_NATURAL_PASS wallSeconds=120.188 switches=12 camera/HUD+slots, read-only inventory A/B, movement+jump, actual natural block break
+04:36:03 PLAN_B_INTEGRATED_PASS host survives both disconnects
+BUILD SUCCESSFUL in 2m 37s
+```
+
+两名被测生存玩家分别使用独立的 ClassLoader；旁观宿主不计入这两名玩家。
