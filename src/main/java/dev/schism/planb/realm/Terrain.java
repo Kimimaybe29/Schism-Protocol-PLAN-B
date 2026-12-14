@@ -55,6 +55,12 @@ final class Terrain {
     void forget(ChunkPos chunk) { chunks.remove(chunk.pack()); }
     int size() { return chunks.size(); }
 
+    BlockState block(BlockPos pos) {
+        var column = chunks.get(ChunkPos.pack(pos));
+        int section = (pos.getY() - bottom) >> 4;
+        return column == null || section < 0 || section >= sections ? null
+                : column[section].getBlockState(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
+    }
     void update(BlockPos pos, BlockState state) {
         var column = chunks.get(ChunkPos.pack(pos));
         int section = (pos.getY() - bottom) >> 4;

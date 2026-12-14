@@ -31,6 +31,7 @@ loom {
             vmArg '-Xmx4608m'
             vmArg '-Dschism.planb.enabled=true'
             vmArg '-Dschism.planb.integration=true'
+            if (project.hasProperty('testSeconds')) vmArg "-Dschism.planb.testSeconds=${Integer.parseInt(project.property('testSeconds').toString())}"
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=schism_plan_b'
         }
@@ -67,4 +68,4 @@ tasks.register('checkRealms', JavaExec) {
 }
 check.dependsOn tasks.named('checkRealms')
 
-tasks.named('runVerify') { timeout = java.time.Duration.ofMinutes(4) }
+tasks.named('runVerify') { timeout = java.time.Duration.ofMinutes(6) }

@@ -26,6 +26,7 @@ public final class Worker {
     private static LocalLink link;
     private static long ticks;
     private static boolean initialized;
+    private static int x, y, z;
 
     public static String id() { return label; }
     public static void initializeClient() { initialized = true; }
@@ -79,6 +80,15 @@ public final class Worker {
                 yield link.status();
             }
             case "link" -> link == null ? "offline" : link.status();
+            case "view" -> link == null ? "" : link.view(label);
+            case "yaw" -> { if (link != null) link.turn(argument / 1000f, 0); yield ""; }
+            case "pitch" -> { if (link != null) link.turn(0, argument / 1000f); yield ""; }
+            case "targetX" -> { x = argument; yield ""; }
+            case "targetY" -> { y = argument; yield ""; }
+            case "targetZ" -> { z = argument; yield ""; }
+            case "mine" -> { if (link != null) link.target(x, y, z, argument); yield ""; }
+            case "cancelMine" -> { if (link != null) link.cancelMine(); yield ""; }
+            case "slot" -> { if (link != null) link.slot(argument); yield ""; }
             case "close" -> { if (link != null) link.close(); user = null; input = null; connection = null; yield "closed"; }
             default -> throw new IllegalArgumentException(op);
         };

@@ -4,6 +4,11 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.net.InetSocketAddress;
 import java.util.List;
+import java.util.Arrays;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.EmptyBlockGetter;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.client.User;
@@ -43,11 +48,16 @@ final class LocalLink implements AutoCloseable {
     private Input last;
     private PositionMoveRotation pose = new PositionMoveRotation(Vec3.ZERO, Vec3.ZERO, 0, 0);
     private boolean positioned, receivedRegistryData, loaded, grounded;
-    private int entity;
+    private int entity, food = 20, selected, actionSequence;
+    private float health = 20;
+    private final ItemStack[] inventory = new ItemStack[36];
+    private BlockPos mining;
+    private Direction face;
+    private int mineTicks, mineRequired;
     private RegistryAccess.Frozen access;
     private Terrain terrain;
 
-    LocalLink(Connection wire) { this.wire = wire; }
+    LocalLink(Connection wire) { this.wire = wire; Arrays.fill(inventory, ItemStack.EMPTY); }
 
     void connect(User user, int port) throws Exception {
         if (port < 1024 || port > 65535) throw new IllegalArgumentException("invalid local port");
@@ -163,13 +173,28 @@ final class LocalLink implements AutoCloseable {
                         pose.yRot(), pose.xRot());
             }
             case ClientboundSetHealthPacket hp -> {
-                if (hp.getHealth() <= 0) reject("DEAD");
+                health = hp.getHealth();
+                food = hp.getFood();
+                if (health <= 0) reject("DEAD");
+            }
+            case ClientboundSetHeldSlotPacket slot -> selected = slot.slot();
+            case ClientboundSetPlayerInventoryPacket item -> item(item.slot(), item.contents());
+            case ClientboundContainerSetContentPacket menu -> {
+                if (menu.containerId() == 0)
+                    for (int i = 9; i < Math.min(45, menu.items().size()); i++)
+                        item(i >= 36 ? i - 36 : i, menu.items().get(i));
+            }
+            case ClientboundContainerSetSlotPacket slot -> {
+                int i = slot.getSlot();
+                if (slot.getContainerId() == 0 && i >= 9 && i < 45)
+                    item(i >= 36 ? i - 36 : i, slot.getItem());
             }
             case ClientboundPlayerPositionPacket target -> {
                 pose = PositionMoveRotation.calculateAbsolute(pose, target.change(), target.relatives());
                 var v = pose.position();
                 wire.send(new ServerboundAcceptTeleportationPacket(target.id(), v.x, v.y, v.z, pose.yRot(), pose.xRot()));
                 grounded = false;
+                cancelMine();
                 positioned = true;
                 phase = "POSITIONED";
             }
@@ -191,7 +216,10 @@ final class LocalLink implements AutoCloseable {
                 wire.send(new ServerboundPlayerInputPacket(input));
                 last = input;
             }
-            if (terrain != null) advance(input);
+            if (terrain != null) {
+                advance(input);
+                mineStep();
+            }
             wire.send(ServerboundClientTickEndPacket.INSTANCE);
         }
         if (accepting) wire.tick();
@@ -203,8 +231,12 @@ final class LocalLink implements AutoCloseable {
         var at = pose.position();
         var speed = pose.deltaMovement();
         var box = new AABB(at.x - .3, at.y, at.z - .3, at.x + .3, at.y + 1.8, at.z + .3);
-        double dx = speed.x + ((keys.right() ? 1 : 0) - (keys.left() ? 1 : 0)) * .12;
-        double dz = speed.z + ((keys.forward() ? 1 : 0) - (keys.backward() ? 1 : 0)) * .12;
+        double u = (keys.left() ? 1 : 0) - (keys.right() ? 1 : 0);
+        double v = (keys.forward() ? 1 : 0) - (keys.backward() ? 1 : 0);
+        double yaw = Math.toRadians(pose.yRot());
+        double stride = (keys.shift() ? .04 : keys.sprint() ? .16 : .12) / Math.max(1, Math.hypot(u, v));
+        double dx = speed.x + stride * (u * Math.cos(yaw) - v * Math.sin(yaw));
+        double dz = speed.z + stride * (u * Math.sin(yaw) + v * Math.cos(yaw));
         double dy = grounded && keys.jump() ? .42 : Math.max(-3.92, (speed.y - .08) * .98);
         if (!Double.isFinite(dx + dy + dz) || Math.max(Math.max(Math.abs(dx), Math.abs(dz)), Math.abs(dy)) > 8) {
             reject("INVALID_VELOCITY"); return;
@@ -225,7 +257,70 @@ final class LocalLink implements AutoCloseable {
                 new Vec3(wall ? 0 : speed.x * drag, y == dy ? y : 0, wall ? 0 : speed.z * drag),
                 pose.yRot(), pose.xRot());
         phase = grounded ? "GROUND" : "FALL";
-        wire.send(new ServerboundMovePlayerPacket.Pos(pose.position(), grounded, wall));
+        wire.send(new ServerboundMovePlayerPacket.PosRot(pose.position(), pose.yRot(), pose.xRot(), grounded, wall));
+    }
+
+    void turn(float yaw, float pitch) {
+        if (positioned) pose = new PositionMoveRotation(pose.position(), pose.deltaMovement(),
+                (pose.yRot() + yaw) % 360, Math.clamp(pose.xRot() + pitch, -90, 90));
+    }
+
+    private void item(int i, ItemStack stack) {
+        if (i >= 0 && i < inventory.length) inventory[i] = stack;
+    }
+    void slot(int slot) {
+        if (loaded && slot >= 0 && slot < 9 && selected != slot) {
+            cancelMine();
+            selected = slot;
+            wire.send(new ServerboundSetCarriedItemPacket(slot));
+        }
+    }
+
+    String view(String player) {
+        if (!loaded || !accepting || entity < 1) return "";
+        var out = new StringBuilder(player).append(';').append(entity).append(';').append(health)
+                .append(';').append(food).append(';').append(selected);
+        for (var stack : inventory) {
+            out.append(';');
+            if (!stack.isEmpty()) out.append(BuiltInRegistries.ITEM.getKey(stack.getItem())).append(',').append(stack.getCount());
+        }
+        return out.toString();
+    }
+
+    void target(int x, int y, int z, int side) {
+        if (!loaded || !accepting || terrain == null || side < 0 || side >= 6) return;
+        var pos = new BlockPos(x, y, z);
+        if (pos.equals(mining)) return;
+        cancelMine();
+        var block = terrain.block(pos);
+        if (block == null || block.isAir() || Vec3.atCenterOf(pos).distanceToSqr(pose.position().add(0, 1.62, 0)) > 4.5 * 4.5) return;
+        var hardness = block.getDestroySpeed(EmptyBlockGetter.INSTANCE, pos);
+        if (hardness < 0) return;
+        var tool = inventory[selected];
+        double speed = tool.getDestroySpeed(block);
+        if (!grounded) speed /= 5;
+        mineRequired = Math.clamp((int)Math.ceil(hardness * (tool.isCorrectToolForDrops(block) || !block.requiresCorrectToolForDrops() ? 30 : 100) / Math.max(speed, .1)), 1, 600);
+        mining = pos;
+        face = Direction.values()[side];
+        mineTicks = 0;
+        dig(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
+    }
+
+    private void mineStep() {
+        if (mining == null) return;
+        var state = terrain.block(mining);
+        if (state == null || state.isAir()) { mining = null; return; }
+        if (Vec3.atCenterOf(mining).distanceToSqr(pose.position().add(0, 1.62, 0)) > 4.5 * 4.5) { cancelMine(); return; }
+        if (++mineTicks < mineRequired) return;
+        dig(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK);
+        mining = null;
+    }
+    void cancelMine() {
+        if (mining != null && accepting) dig(ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK);
+        mining = null;
+    }
+    private void dig(ServerboundPlayerActionPacket.Action action) {
+        wire.send(new ServerboundPlayerActionPacket(action, mining, face, ++actionSequence));
     }
 
     String status() { return phase; }

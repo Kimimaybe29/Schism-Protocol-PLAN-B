@@ -29,7 +29,27 @@ public final class Pair implements AutoCloseable {
         return "A=" + first.request("link", 0) + " B=" + second.request("link", 0);
     }
 
-    public void select(boolean second) { selectSecond = second; }
+    public boolean selectedB() { return selectSecond; }
+    public String selectedName() { return selectSecond ? "B" : "A"; }
+    public void select(boolean second) throws Exception {
+        if (selectSecond != second) active().request("cancelMine", 0);
+        selectSecond = second;
+    }
+    private Realm active() { return selectSecond ? second : first; }
+    public String selectedView() throws Exception { return active().request("view", 0); }
+    public void aim(double yawDelta, double pitchDelta) throws Exception {
+        // Fixed-point input, no references or writable objects cross a ClassLoader.
+        active().request("yaw", (int)(yawDelta * 1000.0));
+        active().request("pitch", (int)(pitchDelta * 1000.0));
+    }
+    public void mine(int x, int y, int z, int face) throws Exception {
+        active().request("targetX", x);
+        active().request("targetY", y);
+        active().request("targetZ", z);
+        active().request("mine", face);
+    }
+    public void cancelMine() throws Exception { active().request("cancelMine", 0); }
+    public void heldSlot(int slot) throws Exception { active().request("slot", slot); }
     public String tick(int mask) throws Exception {
         return first.request("tick", selectSecond ? 0 : mask) + " " +
                 second.request("tick", selectSecond ? mask : 0);
