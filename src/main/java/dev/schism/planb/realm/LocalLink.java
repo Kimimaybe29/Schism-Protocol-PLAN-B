@@ -348,6 +348,14 @@ final class LocalLink implements AutoCloseable {
         ++digPackets;
     }
 
+    double jumpRoom() {
+        if (!loaded || terrain == null || !grounded) return 0;
+        var p = pose.position();
+        var box = new AABB(p.x-.3, p.y, p.z-.3, p.x+.3, p.y+1.8, p.z+.3);
+        var solids = terrain.shapes(box.expandTowards(0, 1.28, 0));
+        return solids == null ? 0 : Shapes.collide(Direction.Axis.Y, box, solids, 1.28);
+    }
+
     String trace() {
         var p = pose.position();
         return String.format(Locale.ROOT, "%s;%s;%d;%.4f;%.4f;%.4f;%.2f;%d;%d;%d;%d;%d;%d",

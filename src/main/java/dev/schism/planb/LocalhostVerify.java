@@ -44,7 +44,13 @@ final class LocalhostVerify {
     static void run(ClientGameTestContext context) {
         try { verify(context); }
         catch (Exception e) { throw new IllegalStateException("PLAN B localhost verification", e); }
-        finally { context.runOnClient(mc -> PlanB.close()); }
+        finally {
+            context.runOnClient(mc -> {
+                PlanB.close();
+                if (mc.getConnection() != null) mc.disconnect(new TitleScreen(), false);
+            });
+            context.waitFor(mc -> mc.getConnection() == null && mc.level == null, 80);
+        }
     }
 
     private static void verify(ClientGameTestContext context) throws Exception {
@@ -74,6 +80,10 @@ final class LocalhostVerify {
         var mode = context.computeOnClient(mc -> mc.gameMode.getPlayerMode().getName());
         PlanB.LOG.info("PLAN_B_LOCAL_JOIN endpoint={} names={},{} viewer={} mode={} dimension={} entityA={} entityB={} positions={} / {}",
                 HOST + ":" + PORT, A, B, VIEWER, mode, initialA.dimension, initialA.entity, initialB.entity, initialA.pos, initialB.pos);
+        if (Boolean.getBoolean("schism.planb.supplement")) {
+            jumpSupplement(context, initialA);
+            return;
+        }
         long start = System.nanoTime();
         int switchCount = 0, movementPass = 0, projectionPass = 0, inventoryPass = 0, jumpObserved = 0;
         boolean selectedB = false;
@@ -128,6 +138,43 @@ final class LocalhostVerify {
         if (movementPass != 4 || projectionPass != LEGS || inventoryPass != 2 || jumpObserved != 2)
             throw new AssertionError("300-second residency complete, but not all interaction gates passed");
         PlanB.LOG.info("PLAN_B_LOCAL_PASS all ordinary-client read/move gates, separately reported mining");
+    }
+
+    private static void jumpSupplement(ClientGameTestContext c, Trace start) throws Exception {
+        if (!awaitProjection(c, start.entity)) throw new AssertionError("B1 not visible in supplement");
+        c.runOnClient(mc -> PlanB.current().align());
+        double observedRise = 0;
+        for (int attempt=0; attempt<4; ++attempt) {
+            var grounded = snapshot(c, false);
+            if (!grounded.live()) throw new AssertionError("B1 unavailable");
+            double room = c.computeOnClient(mc -> PlanB.current().jumpRoom());
+            if (room < .7) {
+                final int n = attempt;
+                c.runOnClient(mc -> PlanB.current().aim(n == 0 ? 0 : 95, 0));
+                c.getInput().holdKeyFor(o -> o.keyUp, 22);
+                c.waitTicks(10);
+                continue;
+            }
+            var before = remote(c, start.entity);
+            if (before == null) throw new AssertionError("no B1 observer entity");
+            double localRise = 0;
+            c.getInput().holdKey(o -> o.keyJump);
+            try {
+                for (int k=0; k<20; ++k) {
+                    c.waitTick();
+                    localRise = Math.max(localRise, snapshot(c, false).pos.y - grounded.pos.y);
+                    var there = remote(c, start.entity);
+                    if (there != null) observedRise = Math.max(observedRise, there.y - before.y);
+                }
+            } finally { c.getInput().releaseKey(o -> o.keyJump); }
+            PlanB.LOG.info("PLAN_B_LOCAL_SUPPLEMENT_JUMP actor={} attempt={} pos={} headRoom={} localRise={} serverReplicationRise={}",
+                    A, attempt, grounded.pos, room, localRise, observedRise);
+            if (observedRise >= .22) {
+                PlanB.LOG.info("PLAN_B_LOCAL_SUPPLEMENT_PASS actor={} serverReplicationRise={} noTeleport=true", A, observedRise);
+                return;
+            }
+        }
+        throw new AssertionError("B1 no independently observed jump in bounded safe attempts");
     }
 
     private static void waitWorkers(ClientGameTestContext c) {

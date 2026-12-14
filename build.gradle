@@ -35,6 +35,18 @@ loom {
             vmArg '-Dfabric.client.gametest'
             vmArg '-Dfabric.client.gametest.modid=schism_plan_b'
         }
+        localhostJumpCheck {
+            client()
+            runDir 'build/localhost-jump'
+            programArgs '--username', 'SchismBView'
+            vmArg '-XX:ActiveProcessorCount=4'
+            vmArg '-Xmx3400m'
+            vmArg '-Dschism.planb.enabled=true'
+            vmArg '-Dschism.planb.external=true'
+            vmArg '-Dschism.planb.supplement=true'
+            vmArg '-Dfabric.client.gametest'
+            vmArg '-Dfabric.client.gametest.modid=schism_plan_b'
+        }
         verify {
             client()
             runDir 'build/gametest'
@@ -81,3 +93,4 @@ check.dependsOn tasks.named('checkRealms')
 
 tasks.named('runVerify') { timeout = java.time.Duration.ofMinutes(6) }
 tasks.named('runLocalhostVerify') { timeout = java.time.Duration.ofMinutes(10) }
+tasks.named('runLocalhostJumpCheck') { timeout = java.time.Duration.ofMinutes(2) }

@@ -87,6 +87,7 @@ public final class Worker {
             case "view" -> link == null ? "" : link.view(label);
             case "trace" -> link == null ? "" : link.trace();
             case "align" -> link == null ? "" : link.align();
+            case "jumpRoom" -> link == null ? "0" : Double.toString(link.jumpRoom());
             case "yaw" -> { if (link != null) link.turn(argument / 1000f, 0); yield ""; }
             case "pitch" -> { if (link != null) link.turn(0, argument / 1000f); yield ""; }
             case "targetX" -> { x = argument; yield ""; }
