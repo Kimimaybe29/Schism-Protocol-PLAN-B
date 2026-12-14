@@ -24,6 +24,17 @@ processResources {
 loom {
     mods { schism_plan_b { sourceSet sourceSets.main } }
     runs {
+        localhostVerify {
+            client()
+            runDir 'build/localhost-verify'
+            programArgs '--username', 'SchismBView'
+            vmArg '-XX:ActiveProcessorCount=4'
+            vmArg '-Xmx3400m'
+            vmArg '-Dschism.planb.enabled=true'
+            vmArg '-Dschism.planb.external=true'
+            vmArg '-Dfabric.client.gametest'
+            vmArg '-Dfabric.client.gametest.modid=schism_plan_b'
+        }
         verify {
             client()
             runDir 'build/gametest'
@@ -69,3 +80,4 @@ tasks.register('checkRealms', JavaExec) {
 check.dependsOn tasks.named('checkRealms')
 
 tasks.named('runVerify') { timeout = java.time.Duration.ofMinutes(6) }
+tasks.named('runLocalhostVerify') { timeout = java.time.Duration.ofMinutes(10) }

@@ -4,6 +4,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.net.InetSocketAddress;
 import java.util.List;
+import java.util.Locale;
 import java.util.Arrays;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -49,6 +50,8 @@ final class LocalLink implements AutoCloseable {
     private PositionMoveRotation pose = new PositionMoveRotation(Vec3.ZERO, Vec3.ZERO, 0, 0);
     private boolean positioned, receivedRegistryData, loaded, grounded;
     private int entity, food = 20, selected, actionSequence;
+    private long movePackets, heldForward, heldBack, samples, digPackets;
+    private String dimension = "";
     private float health = 20;
     private final ItemStack[] inventory = new ItemStack[36];
     private BlockPos mining;
@@ -156,10 +159,12 @@ final class LocalLink implements AutoCloseable {
             case ClientboundChunkBatchFinishedPacket ignored -> wire.send(new ServerboundChunkBatchReceivedPacket(2));
             case ClientboundLoginPacket login -> {
                 entity = login.playerId();
+                dimension = login.commonPlayerSpawnInfo().dimension().identifier().toString();
                 terrain = new Terrain(access);
                 terrain.reset(login.commonPlayerSpawnInfo());
             }
             case ClientboundRespawnPacket respawn -> {
+                dimension = respawn.commonPlayerSpawnInfo().dimension().identifier().toString();
                 terrain.reset(respawn.commonPlayerSpawnInfo());
                 positioned = grounded = loaded = false;
                 phase = "RESPAWN";
@@ -217,6 +222,9 @@ final class LocalLink implements AutoCloseable {
                 last = input;
             }
             if (terrain != null) {
+                ++samples;
+                if (input.forward()) ++heldForward;
+                if (input.backward()) ++heldBack;
                 advance(input);
                 mineStep();
             }
@@ -241,7 +249,9 @@ final class LocalLink implements AutoCloseable {
         if (!Double.isFinite(dx + dy + dz) || Math.max(Math.max(Math.abs(dx), Math.abs(dz)), Math.abs(dy)) > 8) {
             reject("INVALID_VELOCITY"); return;
         }
-        var solids = terrain.shapes(box.expandTowards(dx, dy, dz));
+        var sweep = box.expandTowards(dx, dy, dz);
+        boolean stepUp = Boolean.getBoolean("schism.planb.external");
+        var solids = terrain.shapes(stepUp ? sweep.expandTowards(0, .61, 0) : sweep);
         if (solids == null) return;
         if (!loaded) {
             wire.send(new ServerboundPlayerLoadedPacket());
@@ -252,11 +262,25 @@ final class LocalLink implements AutoCloseable {
         double z = Shapes.collide(Direction.Axis.Z, box.move(x, y, 0), solids, dz);
         grounded = dy < 0 && Math.abs(dy - y) > 1e-7;
         boolean wall = Math.abs(dx - x) > 1e-7 || Math.abs(dz - z) > 1e-7;
+        if (stepUp && wall && grounded && (dx != 0 || dz != 0)) {
+            double lift = Shapes.collide(Direction.Axis.Y, box, solids, .6);
+            if (lift > .05) {
+                var lifted = box.move(0, lift, 0);
+                var sx = Shapes.collide(Direction.Axis.X, lifted, solids, dx);
+                var sz = Shapes.collide(Direction.Axis.Z, lifted.move(sx, 0, 0), solids, dz);
+                if (sx * sx + sz * sz > x * x + z * z + 1e-5) {
+                    var drop = Shapes.collide(Direction.Axis.Y, lifted.move(sx, 0, sz), solids, dy - lift);
+                    x = sx; z = sz; y = lift + drop;
+                    wall = Math.abs(dx - x) > 1e-7 || Math.abs(dz - z) > 1e-7;
+                }
+            }
+        }
         double drag = grounded ? .546 : .91;
         pose = new PositionMoveRotation(at.add(x, y, z),
                 new Vec3(wall ? 0 : speed.x * drag, y == dy ? y : 0, wall ? 0 : speed.z * drag),
                 pose.yRot(), pose.xRot());
         phase = grounded ? "GROUND" : "FALL";
+        ++movePackets;
         wire.send(new ServerboundMovePlayerPacket.PosRot(pose.position(), pose.yRot(), pose.xRot(), grounded, wall));
     }
 
@@ -321,6 +345,49 @@ final class LocalLink implements AutoCloseable {
     }
     private void dig(ServerboundPlayerActionPacket.Action action) {
         wire.send(new ServerboundPlayerActionPacket(action, mining, face, ++actionSequence));
+        ++digPackets;
+    }
+
+    String trace() {
+        var p = pose.position();
+        return String.format(Locale.ROOT, "%s;%s;%d;%.4f;%.4f;%.4f;%.2f;%d;%d;%d;%d;%d;%d",
+                phase, dimension, entity, p.x, p.y, p.z, pose.yRot(), terrain == null ? 0 : terrain.size(),
+                movePackets, heldForward, heldBack, samples, digPackets);
+    }
+
+    // Choose a clear leg from our own already-loaded terrain. Movement is still from held keys.
+    String align() {
+        if (terrain == null || !loaded || !accepting) return "not-ready";
+        var at = pose.position();
+        int best = -1;
+        float chosen = pose.yRot();
+        for (int i = 0; i < 24; ++i) {
+            float a = 15f * i;
+            double theta = Math.toRadians(a);
+            int score = 0;
+            int y = (int)Math.floor(at.y + .12);
+            for (int distance = 1; distance <= 36; ++distance) {
+                int x = (int)Math.floor(at.x - Math.sin(theta) * distance);
+                int z = (int)Math.floor(at.z + Math.cos(theta) * distance);
+                boolean clear = false;
+                for (int d : new int[]{0, 1, -1}) {
+                    var feet = terrain.block(new BlockPos(x, y + d, z));
+                    var head = terrain.block(new BlockPos(x, y + d + 1, z));
+                    var floor = terrain.block(new BlockPos(x, y + d - 1, z));
+                    if (feet != null && head != null && floor != null && !floor.isAir()
+                            && floor.getFluidState().isEmpty() && feet.getFluidState().isEmpty() && head.getFluidState().isEmpty()
+                            && feet.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty()
+                            && head.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty()) {
+                        y += d; clear = true; break;
+                    }
+                }
+                if (!clear) break;
+                ++score;
+            }
+            if (score > best) { best = score; chosen = a; }
+        }
+        turn(chosen - pose.yRot(), -pose.xRot());
+        return "yaw=" + chosen + " visibleSafeColumns=" + best;
     }
 
     String status() { return phase; }

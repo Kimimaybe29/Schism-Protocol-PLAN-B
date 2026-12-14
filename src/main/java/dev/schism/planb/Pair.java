@@ -37,6 +37,8 @@ public final class Pair implements AutoCloseable {
     }
     private Realm active() { return selectSecond ? second : first; }
     public String selectedView() throws Exception { return active().request("view", 0); }
+    String trace(boolean forB) throws Exception { return (forB ? second : first).request("trace", 0); }
+    String align() throws Exception { return active().request("align", 0); }
     public void aim(double yawDelta, double pitchDelta) throws Exception {
         // Fixed-point input, no references or writable objects cross a ClassLoader.
         active().request("yaw", (int)(yawDelta * 1000.0));

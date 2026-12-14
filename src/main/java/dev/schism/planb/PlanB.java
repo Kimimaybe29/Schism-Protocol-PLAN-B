@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import org.slf4j.Logger;
@@ -21,6 +22,8 @@ public final class PlanB implements ClientModInitializer {
     private static int labInput = -1;
     private static Throwable error;
     private static RealmView view, rendered;
+    private static BlockPos externalMineTarget;
+    static void allowExternalMineTarget(BlockPos p) { externalMineTarget = p; }
     static RealmView rendered() { return rendered; }
 
     static Pair current() {
@@ -112,7 +115,7 @@ public final class PlanB implements ClientModInitializer {
     }
 
     private static int keys(Minecraft mc) {
-        if ((!mc.isWindowActive() && !Boolean.getBoolean("schism.planb.integration")) || mc.gui.screen() != null) return 0;
+        if ((!mc.isWindowActive() && !(Boolean.getBoolean("schism.planb.integration") || Boolean.getBoolean("schism.planb.external"))) || mc.gui.screen() != null) return 0;
         var o = mc.options;
         return (o.keyUp.isDown() ? 1 : 0) | (o.keyDown.isDown() ? 2 : 0)
                 | (o.keyLeft.isDown() ? 4 : 0) | (o.keyRight.isDown() ? 8 : 0)
@@ -165,7 +168,9 @@ public final class PlanB implements ClientModInitializer {
                         HitResult hit = remote.pick(4.5, 1, false);
                         if (hit instanceof BlockHitResult target && hit.getType() == HitResult.Type.BLOCK) {
                             var pos = target.getBlockPos();
-                            pair.mine(pos.getX(), pos.getY(), pos.getZ(), target.getDirection().ordinal());
+                            if (!Boolean.getBoolean("schism.planb.external") || pos.equals(externalMineTarget))
+                                pair.mine(pos.getX(), pos.getY(), pos.getZ(), target.getDirection().ordinal());
+                            else pair.cancelMine();
                         } else pair.cancelMine();
                     } else pair.cancelMine();
                 } else if (mc.getCameraEntity() != mc.player) mc.setCameraEntity(mc.player);

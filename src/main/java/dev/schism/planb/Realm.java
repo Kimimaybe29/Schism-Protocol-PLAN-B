@@ -45,7 +45,7 @@ public final class Realm implements AutoCloseable {
             Class<?> side = loader.loadClass("net.fabricmc.api.EnvType");
             Class<?> knot = loader.loadClass("net.fabricmc.loader.impl.launch.knot.Knot");
             Object bootstrap = knot.getConstructor(side).newInstance(side.getField("CLIENT").get(null));
-            String[] launch = {"--gameDir", dir.toString(), "--username", "PlanB_" + label, "--version", "26.3"};
+            String[] launch = {"--gameDir", dir.toString(), "--username", dev.schism.planb.realm.Worker.name(label), "--version", "26.3"};
             target = (ClassLoader)knot.getMethod("init", String[].class).invoke(bootstrap, (Object)launch);
             thread.setContextClassLoader(target);
             Class<?> worker = target.loadClass("dev.schism.planb.realm.Worker");

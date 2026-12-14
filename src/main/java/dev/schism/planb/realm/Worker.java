@@ -29,6 +29,10 @@ public final class Worker {
     private static int x, y, z;
 
     public static String id() { return label; }
+    public static String name(String label) {
+        return Boolean.getBoolean("schism.planb.external") ? ("A".equals(label) ? "SchismB1" : "SchismB2")
+                : "PlanB_" + label;
+    }
     public static void initializeClient() { initialized = true; }
 
     private static String start(int slot) {
@@ -41,7 +45,7 @@ public final class Worker {
         fabric.getEntrypoints("client", ClientModInitializer.class).stream()
                 .filter(PlanB.class::isInstance).findFirst().orElseThrow().onInitializeClient();
         if (!initialized) throw new IllegalStateException("missing Fabric client initializer");
-        String name = "PlanB_" + label;
+        String name = name(label);
         user = new User(name, UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8)),
                 "", Optional.empty(), Optional.empty());
         input = new ClientInput();
@@ -81,6 +85,8 @@ public final class Worker {
             }
             case "link" -> link == null ? "offline" : link.status();
             case "view" -> link == null ? "" : link.view(label);
+            case "trace" -> link == null ? "" : link.trace();
+            case "align" -> link == null ? "" : link.align();
             case "yaw" -> { if (link != null) link.turn(argument / 1000f, 0); yield ""; }
             case "pitch" -> { if (link != null) link.turn(0, argument / 1000f); yield ""; }
             case "targetX" -> { x = argument; yield ""; }

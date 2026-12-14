@@ -35,6 +35,10 @@ public final class Verify implements FabricClientGameTest {
     private record Proof(UUID a, UUID b, int aEntity, int bEntity, BlockPos spot, BlockPos bSpot, BlockPos target, double zA, double zB) {}
 
     @Override public void runTest(ClientGameTestContext context) {
+        if (Boolean.getBoolean("schism.planb.external")) {
+            LocalhostVerify.run(context);
+            return;
+        }
         if (!Boolean.getBoolean("schism.planb.integration") || !FabricLoader.getInstance().isDevelopmentEnvironment()) return;
         var log = PlanB.LOG;
         try (var world = context.worldBuilder().setUseConsistentSettings(false).adjustSettings(settings -> {
