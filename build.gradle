@@ -1,0 +1,70 @@
+plugins { id 'net.fabricmc.fabric-loom' version '1.17.21' }
+
+group = 'dev.schism'
+version = '0.1.0+26.3'
+base { archivesName = 'schism-plan-b' }
+java { toolchain.languageVersion = JavaLanguageVersion.of(25) }
+repositories { mavenCentral() }
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.3'
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.166.2+26.3'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+processResources {
+    filesMatching('fabric.mod.json') { expand version: project.version }
+}
+
+loom {
+    mods { schism_plan_b { sourceSet sourceSets.main } }
+    runs {
+        verify {
+            client()
+            runDir 'build/gametest'
+            vmArg '-XX:ActiveProcessorCount=6'
+            vmArg '-Xmx4608m'
+            vmArg '-Dschism.planb.enabled=true'
+            vmArg '-Dschism.planb.integration=true'
+            vmArg '-Dfabric.client.gametest'
+            vmArg '-Dfabric.client.gametest.modid=schism_plan_b'
+        }
+        client {
+            client()
+            runDir 'run'
+            vmArg '-XX:ActiveProcessorCount=4'
+            vmArg '-Xmx4096m'
+            vmArg '-Dschism.planb.enabled=true'
+            if (project.hasProperty('localPort')) vmArg "-Dschism.planb.port=${Integer.parseInt(project.property('localPort').toString())}"
+            if (project.hasProperty('smoke')) vmArg '-Dschism.planb.smoke=true'
+        }
+    }
+}
+
+sourceSets {
+    checkRealm {
+        java.srcDir 'src/check/java'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    }
+}
+
+tasks.register('checkRealms', JavaExec) {
+    group = 'verification'
+    description = 'Boot two real Fabric/Knot realms without starting a renderer'
+    dependsOn jar, checkRealmClasses
+    classpath = sourceSets.checkRealm.output.classesDirs + files(jar.archiveFile) +
+            (sourceSets.main.runtimeClasspath - sourceSets.main.output)
+    mainClass = 'dev.schism.planb.RealmCheck'
+    workingDir = layout.buildDirectory.dir('lab').get().asFile
+    doFirst { workingDir.mkdirs() }
+    maxHeapSize = '3000m'
+    jvmArgs '-XX:ActiveProcessorCount=4', '-Dfabric.development=true', '-Dfabric.side=client'
+}
+check.dependsOn tasks.named('checkRealms')
+
+tasks.named('runVerify') { timeout = java.time.Duration.ofMinutes(4) }

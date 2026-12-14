@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.schism.planb.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["UserMixin", "ClientMixin", "BootstrapMixin"],
+  "injectors": {"defaultRequire": 1}
+}

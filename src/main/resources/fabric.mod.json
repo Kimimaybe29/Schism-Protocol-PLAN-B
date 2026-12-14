@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "schism_plan_b",
+  "version": "${version}",
+  "name": "Schism Protocol - PLAN B",
+  "description": "Experimental single-JVM Fabric realm isolation laboratory for Minecraft 26.3",
+  "environment": "client",
+  "entrypoints": {"client": ["dev.schism.planb.PlanB"],
+                  "fabric-client-gametest": ["dev.schism.planb.Verify"]},
+  "mixins": ["planb.mixins.json"],
+  "depends": {"fabricloader": "0.20.1", "minecraft": "26.3", "java": ">=25"}
+}

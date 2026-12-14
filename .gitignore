@@ -1,0 +1,14 @@
+.gradle/
+build/
+run/
+logs/
+crash-reports/
+.idea/
+.vscode/
+*.iml
+*.log
+*.jfr
+*.hprof
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
